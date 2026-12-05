@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<title>Gerador de Vídeos com IA</title>
+<style>
+  :root { --tinta:#1d1d1f; --suave:#6e6e73; --linha:#e3e3e8; --fundo:#f6f6f8; --azul:#2f6fed; --erro:#c62828; --ok:#1b7f3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--tinta); background:var(--fundo); }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 32px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 0 0 16px; }
+  .sub { color: var(--suave); margin: 0 0 24px; }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:14px; padding:24px; margin-bottom:20px; }
+  label { display:block; font-weight:600; font-size:14px; margin-bottom:6px; }
+  input, textarea, select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--linha); border-radius:10px; background:#fff; }
+  textarea { resize: vertical; }
+  .grade { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-top:16px; }
+  .marcas { display:flex; gap:20px; flex-wrap:wrap; margin-top:16px; }
+  .marcas label { font-weight:400; display:flex; align-items:center; gap:8px; margin:0; }
+  .marcas input { width:auto; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 20px; cursor:pointer; background:var(--azul); color:#fff; }
+  button.secundario { background:#fff; color:var(--tinta); border:1px solid var(--linha); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .acoes { display:flex; gap:12px; margin-top:20px; flex-wrap:wrap; align-items:center; }
+  .aviso { padding:12px 16px; border-radius:10px; background:#fff7e0; border:1px solid #f0d78c; margin-bottom:20px; font-size:14px; }
+  .erro { color: var(--erro); margin-top:12px; white-space: pre-wrap; }
+  .cena { border:1px solid var(--linha); border-radius:12px; padding:16px; margin-bottom:12px; }
+  .cena header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-weight:600; }
+  .cena header button, .linha-prompt button { padding:4px 10px; font-size:13px; }
+  .cena textarea { margin-bottom:8px; }
+  .linha-prompt { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; margin:4px 0; }
+  .clipe-ok { color: var(--ok); font-size:13px; }
+  .barra { height:10px; background:var(--linha); border-radius:5px; overflow:hidden; margin:12px 0; }
+  .barra div { height:100%; background:var(--azul); width:0; transition: width .4s; }
+  video { width:100%; max-height:70vh; background:#000; border-radius:12px; margin-top:12px; }
+  .oculto { display:none; }
+  body:not(.modo-flow) .fluxo-flow { display:none; }
+  .pequeno { font-size:13px; color:var(--suave); }
+  a { color: var(--azul); }
+</style>
+</head>
+<body class="modo-flow">
+<main>
+  <h1>Gerador de Vídeos com IA</h1>
+  <p class="sub">Escreva uma ideia, crie as cenas no Google Flow e receba o vídeo pronto, com narração, música e legendas.</p>
+
+  <div id="avisoDemo" class="aviso oculto">
+    <strong>Modo demonstração:</strong> nenhuma IA é chamada. As cenas sem clipe viram fundos coloridos, a narração fica muda e a música é um acorde de teste.
+    Para usar de verdade, coloque <code>GEMINI_API_KEY</code> em <em>Configurações do projeto → Propriedades do script</em>.
+  </div>
+
+  <section class="cartao">
+    <h2>1. Sua ideia</h2>
+    <label for="ideia">Sobre o que é o vídeo?</label>
+    <textarea id="ideia" rows="3" placeholder="Ex.: 5 curiosidades sobre o oceano profundo"></textarea>
+    <div class="grade">
+      <div><label for="duracao">Duração</label>
+        <select id="duracao"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></div>
+      <div><label for="formato">Formato</label>
+        <select id="formato"><option value="9:16">Vertical 9:16 (Reels, TikTok)</option><option value="16:9">Horizontal 16:9 (YouTube)</option><option value="1:1">Quadrado 1:1</option></select></div>
+      <div><label for="visual">Cenas</label>
+        <select id="visual"><option value="flow" selected>Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (Imagen)</option></select></div>
+      <div><label for="estilo">Estilo (opcional)</label>
+        <input id="estilo" placeholder="Ex.: divertido, tom de documentário"></div>
+    </div>
+    <div class="marcas">
+      <label><input type="checkbox" id="narracao" checked> Narração com voz do Gemini</label>
+      <label><input type="checkbox" id="musica" checked> Música de fundo (Treblo)</label>
+      <label><input type="checkbox" id="legendas" checked> Legendas</label>
+    </div>
+    <div class="acoes"><button id="btnRoteiro">Criar roteiro</button></div>
+    <div class="erro" id="erroRoteiro"></div>
+  </section>
+
+  <section class="cartao oculto" id="caixaRoteiro">
+    <h2>2. Revise o roteiro</h2>
+    <label for="titulo">Título</label>
+    <input id="titulo">
+    <div style="margin-top:12px"><label for="estiloMusical">Estilo da música</label><input id="estiloMusical"></div>
+    <p class="pequeno">Edite a narração (o que será falado) e o prompt visual de cada cena (em inglês).</p>
+    <div class="aviso fluxo-flow">
+      <strong>Como usar com o Flow:</strong> abra o <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener">Google Flow</a>,
+      crie um clipe para cada cena colando o prompt dela, baixe o MP4 e escolha o arquivo na cena aqui embaixo.
+      Cena sem clipe ganha uma imagem no lugar.
+      <div class="acoes" style="margin-top:10px"><button type="button" class="secundario" id="btnCopiarTodos">Copiar todos os prompts</button></div>
+    </div>
+    <div id="cenas"></div>
+    <div class="acoes">
+      <button class="secundario" id="btnAddCena">+ Cena</button>
+      <button id="btnGerar">Gerar vídeo</button>
+    </div>
+    <div class="erro" id="erroGerar"></div>
+  </section>
+
+  <section class="cartao oculto" id="caixaProgresso">
+    <h2>3. Seu vídeo</h2>
+    <div id="etapa">Começando…</div>
+    <div class="barra"><div id="barra"></div></div>
+    <div class="pequeno">A montagem roda no seu navegador: deixe esta aba aberta até terminar.</div>
+    <div class="pequeno" id="avisosVideo"></div>
+    <div class="erro" id="erroVideo"></div>
+    <video id="player" controls playsinline class="oculto"></video>
+    <div class="acoes oculto" id="acoesVideo">
+      <a id="baixar" download="video.mp4"><button type="button">Baixar MP4</button></a>
+      <button type="button" class="secundario" id="btnDrive">Salvar no Google Drive</button>
+      <span class="pequeno" id="statusDrive"></span>
+    </div>
+  </section>
+</main>
+
+<script>
+// ------------------------------------------------------------------ configuração
+const FFMPEG_CORE = window.FFMPEG_CORE || 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+const TAMANHOS = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [720, 720] };
+const FPS = 30, FOLGA = 0.35, TAXA_VOZ = 24000;
+const $ = (id) => document.getElementById(id);
+let estado = { modo_demo: true, treblo: false, max_cenas: 8 };
+let videoPronto = null;
+
+// Chama uma função do Codigo.gs e devolve uma Promise.
+function servidor(nome, ...args) {
+  if (typeof google === 'undefined' || !google.script) return window.servidorTeste(nome, ...args);
+  return new Promise((ok, falha) => {
+    google.script.run.withSuccessHandler(ok).withFailureHandler((e) => falha(new Error(e && e.message ? e.message : e)))[nome](...args);
+  });
+}
+
+// ------------------------------------------------------------------ utilidades de arquivos
+function base64ParaBytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesParaBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function wavDePcm(pcm, taxa) {
+  const out = new Uint8Array(44 + pcm.length), v = new DataView(out.buffer);
+  const txt = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  txt(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); txt(8, 'WAVE'); txt(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, taxa, true); v.setUint32(28, taxa * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  txt(36, 'data'); v.setUint32(40, pcm.length, true); out.set(pcm, 44);
+  return out;
+}
+const silencio = (seg) => wavDePcm(new Uint8Array(Math.round(seg * TAXA_VOZ) * 2), TAXA_VOZ);
+const duracaoWav = (wav) => (wav.length - 44) / (TAXA_VOZ * 2);
+
+function duracaoDoVideo(arquivo) {
+  return new Promise((ok, falha) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => { URL.revokeObjectURL(v.src); ok(v.duration); };
+    v.onerror = () => falha(new Error(`Não consegui ler o vídeo "${arquivo.name}".`));
+    v.src = URL.createObjectURL(arquivo);
+  });
+}
+function canvasParaBytes(canvas) {
+  return new Promise((ok) => canvas.toBlob(async (b) => ok(new Uint8Array(await b.arrayBuffer())), 'image/png'));
+}
+function fundoDemo(indice, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, w, h);
+  const cor = (n) => `hsl(${(indice * 67 + n) % 360} 55% 45%)`;
+  grad.addColorStop(0, cor(0)); grad.addColorStop(1, cor(120));
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  return canvasParaBytes(c);
+}
+// Legenda desenhada no navegador (PNG transparente sobreposto ao vídeo): não precisa de fonte no FFmpeg.
+function legendaPng(texto, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), tam = Math.round(Math.min(w, h) * 0.065);
+  g.font = `800 ${tam}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'bottom'; g.lineJoin = 'round';
+  const linhas = [], palavras = texto.split(/\s+/);
+  let atual = '';
+  for (const p of palavras) {
+    const teste = atual ? atual + ' ' + p : p;
+    if (g.measureText(teste).width > w * 0.86 && atual) { linhas.push(atual); atual = p; } else atual = teste;
+  }
+  if (atual) linhas.push(atual);
+  const base = h * (h > w ? 0.80 : 0.90);
+  linhas.forEach((linha, i) => {
+    const y = base - (linhas.length - 1 - i) * tam * 1.2;
+    g.lineWidth = tam * 0.18; g.strokeStyle = 'rgba(0,0,0,.9)'; g.strokeText(linha, w / 2, y);
+    g.fillStyle = '#fff'; g.fillText(linha, w / 2, y);
+  });
+  return canvasParaBytes(c);
+}
+
+// ------------------------------------------------------------------ FFmpeg no navegador
+// Um worker próprio e simples carrega o ffmpeg.wasm. Assim a montagem não trava a tela
+// e funciona dentro do Apps Script (que não permite workers de outro site).
+const CODIGO_WORKER = `
+let core;
+self.onmessage = async ({ data: { id, tipo, dados } }) => {
+  try {
+    let r = null, transferir = [];
+    if (tipo === 'carregar') {
+      importScripts(dados.coreURL);
+      core = await self.createFFmpegCore({
+        mainScriptUrlOrBlob: dados.coreURL + '#' + btoa(JSON.stringify({ wasmURL: dados.wasmURL, workerURL: '' })),
+      });
+      core.setLogger((d) => self.postMessage({ log: d.message }));
+    } else if (tipo === 'exec') {
+      core.setTimeout(-1); core.exec(...dados); r = core.ret; core.reset();
+    } else if (tipo === 'escrever') {
+      core.FS.writeFile(dados.nome, dados.bytes);
+    } else if (tipo === 'ler') {
+      r = core.FS.readFile(dados.nome); transferir = [r.buffer];
+    } else if (tipo === 'apagar') {
+      core.FS.unlink(dados.nome);
+    }
+    self.postMessage({ id, r }, transferir);
+  } catch (e) {
+    self.postMessage({ id, erro: String(e && e.message ? e.message : e) });
+  }
+};`;
+
+let ffmpeg = null, logs = [];
+async function blobUrl(url, tipo) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Não consegui baixar ' + url);
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: tipo }));
+}
+function criarFFmpeg() {
+  const w = new Worker(URL.createObjectURL(new Blob([CODIGO_WORKER], { type: 'text/javascript' })));
+  const pendentes = new Map();
+  let proximo = 0;
+  w.onmessage = ({ data }) => {
+    if (data.log !== undefined) { logs.push(data.log); if (logs.length > 40) logs.shift(); return; }
+    const p = pendentes.get(data.id); pendentes.delete(data.id);
+    if (data.erro) p.falha(new Error(data.erro)); else p.ok(data.r);
+  };
+  w.onerror = (e) => { for (const p of pendentes.values()) p.falha(new Error('O montador travou: ' + (e.message || 'erro desconhecido'))); pendentes.clear(); };
+  const enviar = (tipo, dados, transferir = []) => new Promise((ok, falha) => {
+    const id = ++proximo; pendentes.set(id, { ok, falha }); w.postMessage({ id, tipo, dados }, transferir);
+  });
+  return {
+    carregar: (coreURL, wasmURL) => enviar('carregar', { coreURL, wasmURL }),
+    exec: (args) => enviar('exec', args),
+    writeFile: (nome, bytes) => enviar('escrever', { nome, bytes }, [bytes.buffer]),
+    readFile: (nome) => enviar('ler', { nome }),
+    deleteFile: (nome) => enviar('apagar', { nome }),
+  };
+}
+async function prepararFFmpeg() {
+  if (ffmpeg) return ffmpeg;
+  const f = criarFFmpeg();
+  await f.carregar(await blobUrl(FFMPEG_CORE + '/ffmpeg-core.js', 'text/javascript'),
+                   await blobUrl(FFMPEG_CORE + '/ffmpeg-core.wasm', 'application/wasm'));
+  ffmpeg = f;
+  return f;
+}
+async function rodar(args) {
+  logs = [];
+  const codigo = await ffmpeg.exec(args.map(String));
+  if (codigo !== 0) throw new Error('A montagem falhou: ' + logs.slice(-4).join(' | '));
+}
+async function apagar(...nomes) { for (const n of nomes) { try { await ffmpeg.deleteFile(n); } catch (_) {} } }
+
+// ------------------------------------------------------------------ música (Treblo, pelo Apps Script)
+async function obterMusica(estilo, segundos) {
+  if (estado.modo_demo) return 'demo';
+  if (!estado.treblo) { avisar('Sem música: TREBLO_API_KEY não configurada.'); return null; }
+  try {
+    const id = await servidor('iniciarMusica', estilo);
+    const inicio = Date.now();
+    while ((await servidor('verificarMusica', id)) !== 'pronto') {
+      if (Date.now() - inicio > 10 * 60 * 1000) throw new Error('o Treblo demorou demais');
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    return base64ParaBytes(await servidor('baixarMusica', id));
+  } catch (e) {
+    avisar('Sem música: ' + e.message);
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------ a montagem
+function avisar(t) { $('avisosVideo').textContent += (($('avisosVideo').textContent ? ' ' : '') + t); }
+function progresso(texto, fracao) { $('etapa').textContent = texto; $('barra').style.width = Math.round(fracao * 100) + '%'; }
+
+async function gerarVideo(roteiro, opcoes, clipes) {
+  const [W, H] = TAMANHOS[opcoes.formato] || TAMANHOS['9:16'];
+  const n = roteiro.cenas.length;
+  const passos = n + 3;
+  let feito = 0;
+  const avancar = (texto) => progresso(texto, ++feito / passos);
+
+  progresso('Carregando o montador de vídeo (só demora na primeira vez)…', 0.02);
+  await prepararFFmpeg();
+  avancar('Montador pronto');
+
+  // A música é gerada em paralelo com as cenas.
+  const totalEstimado = roteiro.cenas.reduce((s, c) => s + Math.max(2, c.narracao.split(/\s+/).length / 2.5), 0);
+  const musicaPromessa = opcoes.musica ? obterMusica(roteiro.estilo_musical, totalEstimado) : Promise.resolve(null);
+
+  const trechos = [];
+  for (let i = 0; i < n; i++) {
+    const cena = roteiro.cenas[i];
+    progresso(`Cena ${i + 1} de ${n}: preparando imagem, voz e legendas…`, feito / passos);
+
+    // Visual: clipe do Flow ou imagem.
+    let visual, tipo, durClipe = 0;
+    if (clipes[i]) {
+      visual = `v${i}.mp4`; tipo = 'video';
+      durClipe = await duracaoDoVideo(clipes[i]);
+      await ffmpeg.writeFile(visual, new Uint8Array(await clipes[i].arrayBuffer()));
+    } else {
+      if (opcoes.visual === 'flow') avisar(`Cena ${i + 1} sem clipe do Flow: usei uma imagem.`);
+      const b64 = await servidor('gerarImagem', cena.descricao_visual, opcoes.formato);
+      visual = `v${i}.png`; tipo = 'imagem';
+      await ffmpeg.writeFile(visual, b64 ? base64ParaBytes(b64) : await fundoDemo(i, W, H));
+    }
+
+    // Som: voz do Gemini ou o som do próprio clipe.
+    const audio = `a${i}.wav`;
+    let fala, folga;
+    if (opcoes.narracao) {
+      const b64 = await servidor('gerarVoz', cena.narracao, null);
+      const wav = b64 ? wavDePcm(base64ParaBytes(b64), TAXA_VOZ) : silencio(Math.max(2, cena.narracao.split(/\s+/).length / 2.5));
+      fala = duracaoWav(wav); folga = FOLGA; // antes de enviar: o envio esvazia o array
+      await ffmpeg.writeFile(audio, wav);
+    } else {
+      fala = tipo === 'video' ? durClipe : 5; folga = 0;
+      try {
+        if (tipo !== 'video') throw new Error('imagem');
+        await rodar(['-i', visual, '-vn', '-ac', '1', '-ar', TAXA_VOZ, '-t', fala.toFixed(3), audio]);
+      } catch (_) {
+        await ffmpeg.writeFile(audio, silencio(fala)); // clipe sem som
+      }
+    }
+    const dur = fala + folga;
+
+    // Legendas: blocos de até 6 palavras, distribuídos pela fala.
+    const legendas = [];
+    if (opcoes.legendas) {
+      const palavras = cena.narracao.split(/\s+/).filter(Boolean);
+      const blocos = [];
+      for (let k = 0; k < palavras.length; k += 6) blocos.push(palavras.slice(k, k + 6).join(' '));
+      const total = blocos.reduce((s, b) => s + b.length, 0) || 1;
+      let t = 0;
+      for (let k = 0; k < blocos.length; k++) {
+        const fim = t + fala * blocos[k].length / total;
+        const nome = `s${i}_${k}.png`;
+        await ffmpeg.writeFile(nome, await legendaPng(blocos[k], W, H));
+        legendas.push({ nome, ini: t, fim });
+        t = fim;
+      }
+    }
+
+    // Trecho da cena.
+    const cobrir = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+    const entradas = tipo === 'video' ? ['-stream_loop', '-1', '-i', visual] : ['-i', visual];
+    let filtro;
+    if (tipo === 'video') {
+      filtro = `[0:v]${cobrir},fps=${FPS},format=yuv420p[v0]`;
+    } else {
+      const gw = Math.round(W * 1.25 / 2) * 2, gh = Math.round(H * 1.25 / 2) * 2;
+      filtro = `[0:v]scale=${gw}:${gh}:force_original_aspect_ratio=increase,crop=${gw}:${gh},` +
+        `zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${Math.ceil(dur * FPS) + 1}:s=${W}x${H}:fps=${FPS},format=yuv420p[v0]`;
+    }
+    entradas.push('-i', audio);
+    legendas.forEach((l, k) => {
+      entradas.push('-i', l.nome);
+      filtro += `;[v${k}][${k + 2}:v]overlay=0:0:enable='between(t,${l.ini.toFixed(2)},${l.fim.toFixed(2)})'[v${k + 1}]`;
+    });
+    filtro += ';[1:a]aresample=44100,apad[a]';
+    const trecho = `t${i}.mp4`;
+    await rodar([...entradas, '-filter_complex', filtro, '-map', `[v${legendas.length}]`, '-map', '[a]',
+      '-t', dur.toFixed(3), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p', '-r', FPS,
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2', trecho]);
+    await apagar(visual, audio, ...legendas.map((l) => l.nome));
+    trechos.push({ nome: trecho, dur });
+    avancar(`Cena ${i + 1} de ${n} pronta`);
+  }
+
+  progresso('Juntando as cenas…', feito / passos);
+  await ffmpeg.writeFile('lista.txt', new TextEncoder().encode(trechos.map((t) => `file '${t.nome}'\n`).join('')));
+  await rodar(['-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', 'juntos.mp4']);
+  await apagar(...trechos.map((t) => t.nome));
+  const total = trechos.reduce((s, t) => s + t.dur, 0);
+
+  progresso(opcoes.musica ? 'Esperando a música do Treblo…' : 'Finalizando…', feito / passos);
+  const musica = await musicaPromessa;
+  let final = 'juntos.mp4';
+  if (musica) {
+    if (musica === 'demo') {
+      await rodar(['-f', 'lavfi', '-i', 'aevalsrc=0.08*sin(2*PI*220*t)+0.06*sin(2*PI*277.18*t)+0.05*sin(2*PI*329.63*t):s=44100',
+        '-t', (total + 1).toFixed(2), '-c:a', 'aac', 'musica.m4a']);
+    } else {
+      await ffmpeg.writeFile('musica.mp3', musica);
+    }
+    const arq = musica === 'demo' ? 'musica.m4a' : 'musica.mp3';
+    await rodar(['-i', 'juntos.mp4', '-stream_loop', '-1', '-i', arq, '-filter_complex',
+      `[1:a]aresample=44100,volume=0.15,afade=t=in:d=1,afade=t=out:st=${Math.max(total - 2, 0).toFixed(2)}:d=2[m];` +
+      '[0:a][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]',
+      '-map', '0:v', '-map', '[a]', '-t', total.toFixed(3), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
+      '-movflags', '+faststart', 'video.mp4']);
+    await apagar(arq, 'juntos.mp4');
+    final = 'video.mp4';
+  }
+  avancar('Finalizando…');
+  const dados = await ffmpeg.readFile(final);
+  await apagar(final, 'lista.txt');
+  progresso('Pronto!', 1);
+  return dados;
+}
+
+// ------------------------------------------------------------------ tela
+function cartaoCena(cena = { narracao: '', descricao_visual: '' }) {
+  const div = document.createElement('div'); div.className = 'cena';
+  const cab = document.createElement('header'), nome = document.createElement('span');
+  const remover = document.createElement('button');
+  remover.type = 'button'; remover.className = 'secundario'; remover.textContent = 'Remover';
+  remover.onclick = () => { div.remove(); renumerar(); };
+  cab.append(nome, remover);
+  const narr = document.createElement('textarea');
+  narr.rows = 2; narr.className = 'narracao'; narr.placeholder = 'Narração'; narr.value = cena.narracao;
+  const linha = document.createElement('div'); linha.className = 'linha-prompt';
+  const rotulo = document.createElement('span'); rotulo.textContent = 'Prompt para o Flow';
+  const copiar = document.createElement('button');
+  copiar.type = 'button'; copiar.className = 'secundario'; copiar.textContent = 'Copiar';
+  const vis = document.createElement('textarea');
+  vis.rows = 3; vis.className = 'visual'; vis.placeholder = 'Prompt visual (em inglês)'; vis.value = cena.descricao_visual;
+  copiar.onclick = () => copiarTexto(vis.value, copiar, 'Copiar');
+  linha.append(rotulo, copiar);
+  const caixa = document.createElement('div'); caixa.className = 'fluxo-flow';
+  const rotuloClipe = document.createElement('label'); rotuloClipe.textContent = 'Clipe desta cena (MP4 baixado do Flow)';
+  const arquivo = document.createElement('input'); arquivo.type = 'file'; arquivo.accept = 'video/*'; arquivo.className = 'clipe';
+  const ok = document.createElement('div'); ok.className = 'clipe-ok';
+  arquivo.onchange = () => { const f = arquivo.files[0]; ok.textContent = f ? `✓ ${f.name} (${(f.size / 1048576).toFixed(1)} MB)` : ''; };
+  caixa.append(rotuloClipe, arquivo, ok);
+  div.append(cab, narr, linha, vis, caixa);
+  return div;
+}
+async function copiarTexto(texto, botao, rotulo) {
+  try { await navigator.clipboard.writeText(texto); }
+  catch (_) { const t = document.createElement('textarea'); t.value = texto; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  botao.textContent = 'Copiado!'; setTimeout(() => (botao.textContent = rotulo), 1500);
+}
+function renumerar() {
+  [...$('cenas').children].forEach((c, i) => (c.querySelector('header span').textContent = `Cena ${i + 1}`));
+  $('btnAddCena').disabled = $('cenas').children.length >= estado.max_cenas;
+}
+function atualizarModo() { document.body.classList.toggle('modo-flow', $('visual').value === 'flow'); }
+
+$('visual').onchange = atualizarModo;
+$('btnAddCena').onclick = () => { $('cenas').append(cartaoCena()); renumerar(); };
+$('btnCopiarTodos').onclick = () => copiarTexto(
+  [...$('cenas').children].map((c, i) => `Cena ${i + 1}:\n${c.querySelector('.visual').value}`).join('\n\n'),
+  $('btnCopiarTodos'), 'Copiar todos os prompts');
+
+$('btnRoteiro').onclick = async () => {
+  $('erroRoteiro').textContent = '';
+  const btn = $('btnRoteiro'); btn.disabled = true; btn.textContent = 'Criando roteiro…';
+  try {
+    const r = await servidor('gerarRoteiro', { ideia: $('ideia').value, duracao_seg: +$('duracao').value, estilo: $('estilo').value, formato: $('formato').value });
+    $('titulo').value = r.titulo; $('estiloMusical').value = r.estilo_musical;
+    $('cenas').replaceChildren(...r.cenas.map(cartaoCena)); renumerar();
+    $('caixaRoteiro').classList.remove('oculto'); $('caixaRoteiro').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { $('erroRoteiro').textContent = e.message; }
+  btn.disabled = false; btn.textContent = 'Criar roteiro';
+};
+
+$('btnGerar').onclick = async () => {
+  $('erroGerar').textContent = '';
+  const cards = [...$('cenas').children].filter((c) => c.querySelector('.narracao').value.trim());
+  if (!cards.length) { $('erroGerar').textContent = 'Escreva a narração de pelo menos uma cena.'; return; }
+  const roteiro = {
+    titulo: $('titulo').value.trim() || 'Meu vídeo',
+    estilo_musical: $('estiloMusical').value.trim() || 'calm background music',
+    cenas: cards.map((c) => ({ narracao: c.querySelector('.narracao').value.trim(), descricao_visual: c.querySelector('.visual').value.trim() })),
+  };
+  const opcoes = { formato: $('formato').value, visual: $('visual').value, narracao: $('narracao').checked, musica: $('musica').checked, legendas: $('legendas').checked };
+  const clipes = cards.map((c) => (opcoes.visual === 'flow' ? c.querySelector('.clipe').files[0] : null) || null);
+  if (opcoes.visual === 'flow') {
+    const com = clipes.filter(Boolean).length;
+    if (com < cards.length && !confirm(`Só ${com} de ${cards.length} cenas têm clipe do Flow. As outras vão ganhar uma imagem. Continuar?`)) return;
+  }
+
+  $('btnGerar').disabled = true;
+  ['erroVideo', 'avisosVideo', 'statusDrive'].forEach((k) => ($(k).textContent = ''));
+  $('player').classList.add('oculto'); $('acoesVideo').classList.add('oculto');
+  $('caixaProgresso').classList.remove('oculto'); $('caixaProgresso').scrollIntoView({ behavior: 'smooth' });
+  try {
+    const dados = await gerarVideo(roteiro, opcoes, clipes);
+    videoPronto = { dados, nome: roteiro.titulo.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'video' };
+    const url = URL.createObjectURL(new Blob([dados], { type: 'video/mp4' }));
+    $('player').src = url; $('player').classList.remove('oculto');
+    $('baixar').href = url; $('baixar').download = videoPronto.nome + '.mp4';
+    $('acoesVideo').classList.remove('oculto');
+  } catch (e) {
+    $('erroVideo').textContent = e.message;
+  }
+  $('btnGerar').disabled = false;
+};
+
+$('btnDrive').onclick = async () => {
+  if (!videoPronto) return;
+  if (videoPronto.dados.length > 45 * 1048576) { $('statusDrive').textContent = 'Vídeo grande demais para o Drive por aqui: baixe e envie manualmente.'; return; }
+  $('btnDrive').disabled = true; $('statusDrive').textContent = 'Enviando…';
+  try {
+    const link = await servidor('salvarNoDrive', bytesParaBase64(videoPronto.dados), videoPronto.nome);
+    $('statusDrive').textContent = '';
+    const a = document.createElement('a'); a.href = link; a.target = '_blank'; a.textContent = 'Abrir no Drive';
+    $('statusDrive').append('Salvo! ', a);
+  } catch (e) { $('statusDrive').textContent = 'Não salvou: ' + e.message; }
+  $('btnDrive').disabled = false;
+};
+
+(async () => {
+  try { estado = await servidor('status'); } catch (_) {}
+  if (estado.modo_demo) $('avisoDemo').classList.remove('oculto');
+  atualizarModo();
+})();
+</script>
+</body>
+</html>

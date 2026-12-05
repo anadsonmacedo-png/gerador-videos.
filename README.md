@@ -1,5 +1,10 @@
 # Gerador de Vídeos com IA
 
+> **Duas versões:**
+> - **[`apps-script/`](apps-script/LEIA-ME.md) — versão Google (recomendada, grátis):** roda no Google Apps Script,
+>   monta o vídeo no seu navegador e salva no Drive. Sem servidor para pagar.
+> - **`app/` — versão com servidor (Python):** para hospedar no Render ou Cloud Run e automatizar com n8n/Make.
+
 Você escreve uma ideia e o app devolve um vídeo MP4 pronto, com narração, música e legendas.
 
 ```
