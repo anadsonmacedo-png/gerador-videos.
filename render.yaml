@@ -1,0 +1,16 @@
+# Publicação no Render (https://render.com): New → Blueprint → escolha este repositório.
+services:
+  - type: web
+    name: gerador-videos
+    runtime: docker
+    plan: starter # o plano free dorme após 15 min parado e interrompe vídeos em andamento
+    healthCheckPath: /api/status
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false # o Render pede o valor na hora de criar
+      - key: TREBLO_API_KEY
+        sync: false
+      - key: APP_TOKEN
+        generateValue: true # senha do app; veja o valor em Environment no painel do Render
+      - key: MODO_DEMO
+        value: "false"

@@ -113,6 +113,17 @@ o app → o vídeo pronto vai para uma pasta do Drive.
 
 Documentação interativa em `/docs`.
 
+## Publicar no Render (mais simples)
+
+1. Crie uma conta em https://render.com e conecte seu GitHub.
+2. **New → Blueprint** e escolha este repositório. O Render lê o `render.yaml`.
+3. Cole a `GEMINI_API_KEY` e a `TREBLO_API_KEY` quando ele pedir.
+4. Quando terminar, abra o endereço `https://gerador-videos-xxxx.onrender.com`.
+   A senha do app (`APP_TOKEN`) foi gerada sozinha: veja em **Environment** no painel.
+
+O plano `starter` (cerca de US$ 7/mês) fica sempre ligado. O `free` dorme depois de
+15 minutos parado e perde vídeos que estavam sendo gerados.
+
 ## Publicar (Google Cloud Run)
 
 ```bash
