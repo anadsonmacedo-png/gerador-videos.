@@ -55,10 +55,7 @@ O endereço continua o mesmo.
 
 | Propriedade | Padrão |
 |---|---|
-| `GEMINI_MODELO_TEXTO` | `gemini-2.5-flash` |
-| `GEMINI_MODELO_IMAGEM` | `imagen-4.0-generate-001` |
-| `GEMINI_MODELO_VIDEO` | `veo-3.1-fast-generate-preview` (troque se o Google mudar o nome) |
-| `GEMINI_MODELO_VOZ` | `gemini-2.5-flash-preview-tts` |
+| `GEMINI_MODELO_TEXTO`, `_VOZ`, `_IMAGEM`, `_VIDEO` | escolhidos sozinhos: o app pergunta ao Google quais modelos a sua chave pode usar e pega o mais novo. Crie a propriedade só se quiser forçar um modelo. |
 | `GEMINI_VOZ` | `Kore` (outras: Puck, Charon, Aoede, Fenrir…) |
 | `MAX_CENAS` | `8` |
 | `TREBLO_API_URL` | `https://api.sonauto.ai/v1` |

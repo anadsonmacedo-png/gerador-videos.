@@ -43,7 +43,11 @@ function testarConfiguracao() {
   console.log('Gemini: ' + (st.gemini ? 'chave encontrada' : 'FALTA GEMINI_API_KEY'));
   console.log('Treblo: ' + (st.treblo ? 'chave encontrada' : 'sem TREBLO_API_KEY (vídeo sai sem música)'));
   if (st.gemini) {
-    const r = gemini_(cfg_('GEMINI_MODELO_TEXTO', 'gemini-2.5-flash'), { contents: [{ parts: [{ text: 'Responda só: ok' }] }] });
+    ['texto', 'voz', 'imagem', 'video'].forEach((tipo) => {
+      try { console.log('Modelo de ' + tipo + ': ' + modelo_(tipo)); }
+      catch (e) { console.log('Modelo de ' + tipo + ': ' + e.message); }
+    });
+    const r = gemini_(modelo_('texto'), { contents: [{ parts: [{ text: 'Responda só: ok' }] }] });
     console.log('Teste do Gemini: ' + r.candidates[0].content.parts[0].text.trim());
   }
 }
@@ -77,6 +81,65 @@ function gemini_(modelo, corpo, acao) {
     throw new Error('Google recusou (' + resp.getResponseCode() + '): ' + msg);
   }
   return JSON.parse(texto);
+}
+
+// ---------------------------------------------------------------- escolha automática dos modelos
+// O Google troca e aposenta modelos com frequência. Em vez de fixar nomes, o app pergunta
+// quais modelos a sua chave pode usar e escolhe o mais novo de cada tipo.
+// Para forçar um modelo, crie a propriedade GEMINI_MODELO_TEXTO / _VOZ / _IMAGEM / _VIDEO.
+
+const TIPOS_MODELO_ = {
+  texto: { prop: 'GEMINI_MODELO_TEXTO', metodo: 'generateContent',
+    aceita: (n) => /^gemini-\d/.test(n) && n.includes('flash') && !/tts|image|live|audio|embed|thinking|exp|vision|robotics|computer|native/.test(n),
+    bonus: (n) => (n.includes('lite') ? -1 : 0) },
+  voz: { prop: 'GEMINI_MODELO_VOZ', metodo: 'generateContent',
+    aceita: (n) => /^gemini-\d/.test(n) && n.includes('tts'),
+    bonus: (n) => (n.includes('flash') ? 1 : 0) },
+  imagem: { prop: 'GEMINI_MODELO_IMAGEM', metodo: 'predict',
+    aceita: (n) => /^imagen-/.test(n),
+    bonus: (n) => (n.includes('ultra') ? -2 : n.includes('fast') ? -1 : 0) },
+  video: { prop: 'GEMINI_MODELO_VIDEO', metodo: 'predictLongRunning',
+    aceita: (n) => /^veo-/.test(n),
+    bonus: (n) => (n.includes('fast') ? 1 : 0) },
+};
+
+function listaDeModelos_() {
+  const cache = CacheService.getScriptCache();
+  const guardado = cache.get('modelos');
+  if (guardado) return JSON.parse(guardado);
+  const modelos = [];
+  let pagina = '';
+  do {
+    const resp = UrlFetchApp.fetch(GEMINI_URL.replace(/\/$/, '') + '?pageSize=1000' + (pagina ? '&pageToken=' + pagina : ''), {
+      headers: { 'x-goog-api-key': cfg_('GEMINI_API_KEY') },
+      muteHttpExceptions: true,
+    });
+    const r = JSON.parse(resp.getContentText());
+    if (resp.getResponseCode() >= 400) throw new Error('Não consegui listar os modelos do Google: ' + (r.error ? r.error.message : resp.getResponseCode()));
+    (r.models || []).forEach((m) => modelos.push({ nome: m.name.replace(/^models\//, ''), metodos: m.supportedGenerationMethods || [] }));
+    pagina = r.nextPageToken || '';
+  } while (pagina);
+  cache.put('modelos', JSON.stringify(modelos), 6 * 60 * 60);
+  return modelos;
+}
+
+function versao_(nome) {
+  const m = nome.match(/-(\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : 0;
+}
+
+function modelo_(tipo) {
+  const t = TIPOS_MODELO_[tipo];
+  const fixo = cfg_(t.prop);
+  if (fixo) return fixo;
+  const candidatos = listaDeModelos_().filter((m) => m.metodos.indexOf(t.metodo) >= 0 && t.aceita(m.nome));
+  if (!candidatos.length) {
+    const nomes = { texto: 'texto (Gemini)', voz: 'voz (TTS)', imagem: 'imagem (Imagen)', video: 'vídeo (Veo)' };
+    throw new Error('A sua chave não tem acesso a nenhum modelo de ' + nomes[tipo] + '.');
+  }
+  const nota = (n) => versao_(n) * 10 + t.bonus(n) - (/preview|exp/.test(n) ? 0.5 : 0);
+  candidatos.sort((a, b) => nota(b.nome) - nota(a.nome));
+  return candidatos[0].nome;
 }
 
 /** Etapa 1: ideia → roteiro com narração e prompt do Flow para cada cena. */
@@ -120,7 +183,7 @@ function gerarRoteiro(p) {
     required: ['titulo', 'estilo_musical', 'cenas'],
   };
 
-  const r = gemini_(cfg_('GEMINI_MODELO_TEXTO', 'gemini-2.5-flash'), {
+  const r = gemini_(modelo_('texto'), {
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: esquema, temperature: 0.9 },
   });
@@ -146,7 +209,7 @@ function roteiroDemo_(ideia, n) {
 /** Narração de uma cena. Devolve PCM 16-bit mono 24 kHz em base64 (o navegador vira WAV). */
 function gerarVoz(texto, voz) {
   if (modoDemo_()) return null; // o navegador cria silêncio
-  const r = gemini_(cfg_('GEMINI_MODELO_VOZ', 'gemini-2.5-flash-preview-tts'), {
+  const r = gemini_(modelo_('voz'), {
     contents: [{ parts: [{ text: 'Narre em português do Brasil, com tom animado e natural: ' + texto }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
@@ -160,7 +223,7 @@ function gerarVoz(texto, voz) {
 function gerarImagem(prompt, formato) {
   if (modoDemo_()) return null; // o navegador cria um fundo colorido
   const proporcao = ['9:16', '16:9', '1:1'].indexOf(formato) >= 0 ? formato : '9:16';
-  const r = gemini_(cfg_('GEMINI_MODELO_IMAGEM', 'imagen-4.0-generate-001'), {
+  const r = gemini_(modelo_('imagem'), {
     instances: [{ prompt: prompt }],
     parameters: { sampleCount: 1, aspectRatio: proporcao },
   }, 'predict');
@@ -176,7 +239,7 @@ function gerarImagem(prompt, formato) {
 /** Começa um clipe no Veo. Devolve o nome da operação, para acompanhar. */
 function iniciarClipe(prompt, formato) {
   if (modoDemo_()) return null; // o navegador usa um fundo colorido
-  const r = gemini_(cfg_('GEMINI_MODELO_VIDEO', 'veo-3.1-fast-generate-preview'), {
+  const r = gemini_(modelo_('video'), {
     instances: [{ prompt: prompt }],
     parameters: { aspectRatio: formato === '16:9' ? '16:9' : '9:16' },
   }, 'predictLongRunning');
