@@ -46,9 +46,10 @@
   <h1>Gerador de Vídeos com IA</h1>
   <p class="sub">Escreva uma ideia, crie as cenas no Google Flow e receba o vídeo pronto, com narração, música e legendas.</p>
 
-  <div id="avisoDemo" class="aviso oculto">
+  <div id="avisoDemo" class="aviso oculto" style="background:#fdecea;border-color:#f5b5ae">
     <strong>Modo demonstração:</strong> nenhuma IA é chamada. As cenas sem clipe viram fundos coloridos, a narração fica muda e a música é um acorde de teste.
     Para usar de verdade, coloque <code>GEMINI_API_KEY</code> em <em>Configurações do projeto → Propriedades do script</em>.
+    <div id="detalheDemo" style="margin-top:6px;font-weight:600"></div>
   </div>
 
   <section class="cartao">
@@ -170,6 +171,20 @@ function fundoDemo(indice, w, h) {
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
   return canvasParaBytes(c);
 }
+// Divide a fala em blocos curtos: primeiro nas frases, depois em partes de tamanho parecido
+// (nada de uma palavra sozinha no fim).
+function blocosDeLegenda(texto, maxPalavras = 6) {
+  const frases = texto.match(/[^.!?…]+[.!?…]*/g) || [texto];
+  const blocos = [];
+  for (const frase of frases) {
+    const palavras = frase.trim().split(/\s+/).filter(Boolean);
+    if (!palavras.length) continue;
+    const partes = Math.ceil(palavras.length / maxPalavras), tam = Math.ceil(palavras.length / partes);
+    for (let k = 0; k < palavras.length; k += tam) blocos.push(palavras.slice(k, k + tam).join(' '));
+  }
+  return blocos;
+}
+
 // Legenda desenhada no navegador (PNG transparente sobreposto ao vídeo): não precisa de fonte no FFmpeg.
 function legendaPng(texto, w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -340,9 +355,7 @@ async function gerarVideo(roteiro, opcoes, clipes) {
     // Legendas: blocos de até 6 palavras, distribuídos pela fala.
     const legendas = [];
     if (opcoes.legendas) {
-      const palavras = cena.narracao.split(/\s+/).filter(Boolean);
-      const blocos = [];
-      for (let k = 0; k < palavras.length; k += 6) blocos.push(palavras.slice(k, k + 6).join(' '));
+      const blocos = blocosDeLegenda(cena.narracao);
       const total = blocos.reduce((s, b) => s + b.length, 0) || 1;
       let t = 0;
       for (let k = 0; k < blocos.length; k++) {
@@ -479,6 +492,7 @@ $('btnGerar').onclick = async () => {
   };
   const opcoes = { formato: $('formato').value, visual: $('visual').value, narracao: $('narracao').checked, musica: $('musica').checked, legendas: $('legendas').checked };
   const clipes = cards.map((c) => (opcoes.visual === 'flow' ? c.querySelector('.clipe').files[0] : null) || null);
+  if (estado.modo_demo && !confirm('O app está em MODO DEMONSTRAÇÃO: sem IA, o vídeo sai com fundos coloridos e sem voz. Gerar mesmo assim?')) return;
   if (opcoes.visual === 'flow') {
     const com = clipes.filter(Boolean).length;
     if (com < cards.length && !confirm(`Só ${com} de ${cards.length} cenas têm clipe do Flow. As outras vão ganhar uma imagem. Continuar?`)) return;
@@ -516,7 +530,11 @@ $('btnDrive').onclick = async () => {
 
 (async () => {
   try { estado = await servidor('status'); } catch (_) {}
-  if (estado.modo_demo) $('avisoDemo').classList.remove('oculto');
+  if (estado.modo_demo) {
+    $('avisoDemo').classList.remove('oculto');
+    const achadas = (estado.propriedades || []).join(', ') || 'nenhuma';
+    $('detalheDemo').textContent = `Propriedades do script encontradas: ${achadas}. Falta a GEMINI_API_KEY (escrita exatamente assim).`;
+  }
   atualizarModo();
 })();
 </script>

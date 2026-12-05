@@ -13,9 +13,17 @@
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
+// Lê uma propriedade do script. Aceita o nome com letras minúsculas ou espaços sobrando
+// (erro comum ao colar), e ignora aspas e espaços em volta do valor.
 function cfg_(nome, padrao) {
-  const v = PropertiesService.getScriptProperties().getProperty(nome);
-  return (v === null || v === '' ? (padrao || '') : v).trim();
+  const props = PropertiesService.getScriptProperties().getProperties();
+  let v = props[nome];
+  if (v === undefined) {
+    const chave = Object.keys(props).find((k) => k.trim().toUpperCase() === nome);
+    if (chave) v = props[chave];
+  }
+  v = String(v === undefined ? '' : v).trim().replace(/^["']|["']$/g, '').trim();
+  return v || padrao || '';
 }
 
 function modoDemo_() {
@@ -28,6 +36,18 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/** Rode esta função no editor (botão Executar) para conferir as chaves no Registro de execução. */
+function testarConfiguracao() {
+  const st = status();
+  console.log('Propriedades encontradas: ' + (st.propriedades.join(', ') || 'nenhuma'));
+  console.log('Gemini: ' + (st.gemini ? 'chave encontrada' : 'FALTA GEMINI_API_KEY'));
+  console.log('Treblo: ' + (st.treblo ? 'chave encontrada' : 'sem TREBLO_API_KEY (vídeo sai sem música)'));
+  if (st.gemini) {
+    const r = gemini_(cfg_('GEMINI_MODELO_TEXTO', 'gemini-2.5-flash'), { contents: [{ parts: [{ text: 'Responda só: ok' }] }] });
+    console.log('Teste do Gemini: ' + r.candidates[0].content.parts[0].text.trim());
+  }
+}
+
 /** Estado da configuração, para a tela. */
 function status() {
   return {
@@ -35,6 +55,8 @@ function status() {
     gemini: !!cfg_('GEMINI_API_KEY'),
     treblo: !!cfg_('TREBLO_API_KEY'),
     max_cenas: Number(cfg_('MAX_CENAS', '8')),
+    // Só os nomes, nunca os valores: ajuda a achar erro de digitação.
+    propriedades: Object.keys(PropertiesService.getScriptProperties().getProperties()),
   };
 }
 
