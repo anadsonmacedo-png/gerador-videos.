@@ -41,7 +41,7 @@
   a { color: var(--azul); }
 </style>
 </head>
-<body class="modo-flow">
+<body>
 <main>
   <h1>Gerador de Vídeos com IA</h1>
   <p class="sub">Escreva uma ideia, crie as cenas no Google Flow e receba o vídeo pronto, com narração, música e legendas.</p>
@@ -62,7 +62,7 @@
       <div><label for="formato">Formato</label>
         <select id="formato"><option value="9:16">Vertical 9:16 (Reels, TikTok)</option><option value="16:9">Horizontal 16:9 (YouTube)</option><option value="1:1">Quadrado 1:1</option></select></div>
       <div><label for="visual">Cenas</label>
-        <select id="visual"><option value="flow" selected>Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (Imagen)</option></select></div>
+        <select id="visual"><option value="veo" selected>Clipes automáticos (Veo, pago por segundo)</option><option value="flow">Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (Imagen, mais barato)</option></select></div>
       <div><label for="estilo">Estilo (opcional)</label>
         <input id="estilo" placeholder="Ex.: divertido, tom de documentário"></div>
     </div>
@@ -198,6 +198,17 @@ function legendaPng(texto, w, h) {
     if (g.measureText(teste).width > w * 0.86 && atual) { linhas.push(atual); atual = p; } else atual = teste;
   }
   if (atual) linhas.push(atual);
+  if (linhas.length > 1) {
+    // Equilibra as linhas (nada de uma palavra sozinha embaixo).
+    const alvo = g.measureText(texto).width / linhas.length;
+    linhas.length = 0; atual = '';
+    for (const p of palavras) {
+      const teste = atual ? atual + ' ' + p : p;
+      if (atual && g.measureText(atual).width >= alvo * 0.9 && g.measureText(teste).width > alvo) { linhas.push(atual); atual = p; }
+      else atual = teste;
+    }
+    if (atual) linhas.push(atual);
+  }
   const base = h * (h > w ? 0.80 : 0.90);
   linhas.forEach((linha, i) => {
     const y = base - (linhas.length - 1 - i) * tam * 1.2;
@@ -296,6 +307,34 @@ async function obterMusica(estilo, segundos) {
   }
 }
 
+// ------------------------------------------------------------------ clipes automáticos (Veo, pelo Apps Script)
+async function clipeDoVeo(prompt, formato) {
+  const nome = await servidor('iniciarClipe', prompt, formato);
+  if (!nome) return null; // modo demonstração
+  const inicio = Date.now();
+  while (Date.now() - inicio < 15 * 60 * 1000) {
+    await new Promise((r) => setTimeout(r, window.ESPERA_VEO || 10000));
+    const b64 = await servidor('verificarClipe', nome);
+    if (b64) return base64ParaBytes(b64);
+  }
+  throw new Error('o Veo demorou demais');
+}
+// Gera os clipes de 2 em 2 (o Veo limita pedidos simultâneos). Clipe que falha vira imagem.
+async function gerarClipesVeo(cenas, formato, aoTerminar) {
+  const resultado = new Array(cenas.length).fill(null);
+  let proximo = 0;
+  const trabalhador = async () => {
+    while (proximo < cenas.length) {
+      const i = proximo++;
+      try { resultado[i] = await clipeDoVeo(cenas[i].descricao_visual, formato); }
+      catch (e) { avisar(`Cena ${i + 1}: Veo falhou (${e.message}); usei uma imagem.`); }
+      aoTerminar();
+    }
+  };
+  await Promise.all([trabalhador(), trabalhador()]);
+  return resultado;
+}
+
 // ------------------------------------------------------------------ a montagem
 function avisar(t) { $('avisosVideo').textContent += (($('avisosVideo').textContent ? ' ' : '') + t); }
 function progresso(texto, fracao) { $('etapa').textContent = texto; $('barra').style.width = Math.round(fracao * 100) + '%'; }
@@ -314,6 +353,14 @@ async function gerarVideo(roteiro, opcoes, clipes) {
   // A música é gerada em paralelo com as cenas.
   const totalEstimado = roteiro.cenas.reduce((s, c) => s + Math.max(2, c.narracao.split(/\s+/).length / 2.5), 0);
   const musicaPromessa = opcoes.musica ? obterMusica(roteiro.estilo_musical, totalEstimado) : Promise.resolve(null);
+
+  if (opcoes.visual === 'veo' && !estado.modo_demo) {
+    let prontos = 0;
+    progresso(`Gerando os clipes no Veo: 0 de ${n} (alguns minutos)…`, feito / passos);
+    const veo = await gerarClipesVeo(roteiro.cenas, opcoes.formato,
+      () => progresso(`Gerando os clipes no Veo: ${++prontos} de ${n} (alguns minutos)…`, feito / passos));
+    clipes = veo.map((bytes, i) => (bytes ? new File([bytes], `veo_${i + 1}.mp4`, { type: 'video/mp4' }) : null));
+  }
 
   const trechos = [];
   for (let i = 0; i < n; i++) {
@@ -492,6 +539,8 @@ $('btnGerar').onclick = async () => {
   };
   const opcoes = { formato: $('formato').value, visual: $('visual').value, narracao: $('narracao').checked, musica: $('musica').checked, legendas: $('legendas').checked };
   const clipes = cards.map((c) => (opcoes.visual === 'flow' ? c.querySelector('.clipe').files[0] : null) || null);
+  if (opcoes.visual === 'veo' && !estado.modo_demo &&
+      !confirm(`O Veo cobra por segundo de vídeo gerado (${cards.length} clipes de ~8 s). Confira os preços em ai.google.dev/pricing. Gerar?`)) return;
   if (estado.modo_demo && !confirm('O app está em MODO DEMONSTRAÇÃO: sem IA, o vídeo sai com fundos coloridos e sem voz. Gerar mesmo assim?')) return;
   if (opcoes.visual === 'flow') {
     const com = clipes.filter(Boolean).length;

@@ -30,10 +30,21 @@ Sem a `GEMINI_API_KEY`, o app abre em **modo demonstração** para você testar 
 
 ## Usar
 
-1. Escreva a ideia → **Criar roteiro**.
-2. Copie o prompt de cada cena → gere o clipe no Google Flow → baixe o MP4 → escolha o arquivo na cena.
-3. **Gerar vídeo** e deixe a aba aberta. Em um computador comum leva de 1 a 3 minutos.
+Escolha em **Cenas** como as cenas são feitas:
+
+| Opção | Automático? | Custo |
+|---|---|---|
+| **Clipes automáticos (Veo)** | Sim, tudo sozinho | Cobrado por segundo de vídeo na sua conta do AI Studio ([preços](https://ai.google.dev/pricing)) |
+| **Clipes que eu faço no Flow** | Não: você gera cada clipe no Flow e envia | Créditos da sua assinatura do Flow |
+| **Imagens com zoom (Imagen)** | Sim, tudo sozinho | O mais barato |
+
+1. Escreva a ideia → **Criar roteiro** → revise as cenas.
+2. Só no modo Flow: copie o prompt de cada cena, gere o clipe no Flow, baixe o MP4 e escolha o arquivo na cena.
+3. **Gerar vídeo** e deixe a aba aberta. Com o Veo leva alguns minutos (ele gera 2 clipes por vez).
 4. **Baixar MP4** ou **Salvar no Google Drive**.
+
+Se o Veo recusar uma cena (por exemplo, pelo filtro de segurança), ela ganha uma imagem e o app avisa.
+Se a sua chave não tiver acesso ao Veo, o erro aparece na tela: aí use o Flow ou as imagens.
 
 ## Atualizar
 
@@ -46,6 +57,7 @@ O endereço continua o mesmo.
 |---|---|
 | `GEMINI_MODELO_TEXTO` | `gemini-2.5-flash` |
 | `GEMINI_MODELO_IMAGEM` | `imagen-4.0-generate-001` |
+| `GEMINI_MODELO_VIDEO` | `veo-3.1-fast-generate-preview` (troque se o Google mudar o nome) |
 | `GEMINI_MODELO_VOZ` | `gemini-2.5-flash-preview-tts` |
 | `GEMINI_VOZ` | `Kore` (outras: Puck, Charon, Aoede, Fenrir…) |
 | `MAX_CENAS` | `8` |
@@ -57,5 +69,4 @@ Confira as rotas do Treblo na documentação dele e ajuste aqui se forem outras.
 ## Diferenças para a versão com servidor (pasta `app/`)
 
 - Vídeo em 720p (1280×720 ou 720×1280), para a montagem no navegador ser rápida.
-- Sem a opção de clipes pela API do Veo (use o Flow).
 - Sem integração com n8n/Make (não há API pública).

@@ -7,7 +7,7 @@
  * Configuração: Configurações do projeto (engrenagem) → Propriedades do script:
  *   GEMINI_API_KEY   (obrigatória para usar IA de verdade; sem ela o app entra em modo demonstração)
  *   TREBLO_API_KEY   (opcional: música)
- * Opcionais: GEMINI_MODELO_TEXTO, GEMINI_MODELO_IMAGEM, GEMINI_MODELO_VOZ, GEMINI_VOZ,
+ * Opcionais: GEMINI_MODELO_TEXTO, GEMINI_MODELO_IMAGEM, GEMINI_MODELO_VIDEO, GEMINI_MODELO_VOZ, GEMINI_VOZ,
  *            TREBLO_API_URL, TREBLO_ROTA_CRIAR, TREBLO_ROTA_STATUS, TREBLO_ROTA_RESULTADO, MAX_CENAS
  */
 
@@ -168,6 +168,39 @@ function gerarImagem(prompt, formato) {
     throw new Error('O Imagen não devolveu imagem (talvez bloqueada pelo filtro de segurança).');
   }
   return r.predictions[0].bytesBase64Encoded;
+}
+
+// ---------------------------------------------------------------- Veo (clipes automáticos)
+// Também em chamadas curtas: iniciar → verificar (várias vezes) → o clipe vem quando fica pronto.
+
+/** Começa um clipe no Veo. Devolve o nome da operação, para acompanhar. */
+function iniciarClipe(prompt, formato) {
+  if (modoDemo_()) return null; // o navegador usa um fundo colorido
+  const r = gemini_(cfg_('GEMINI_MODELO_VIDEO', 'veo-3.1-fast-generate-preview'), {
+    instances: [{ prompt: prompt }],
+    parameters: { aspectRatio: formato === '16:9' ? '16:9' : '9:16' },
+  }, 'predictLongRunning');
+  if (!r.name) throw new Error('O Veo não aceitou o pedido.');
+  return r.name;
+}
+
+/** Devolve null enquanto o clipe não fica pronto; quando fica, o MP4 em base64. */
+function verificarClipe(nome) {
+  const resp = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + nome, {
+    headers: { 'x-goog-api-key': cfg_('GEMINI_API_KEY') },
+    muteHttpExceptions: true,
+  });
+  const r = JSON.parse(resp.getContentText());
+  if (resp.getResponseCode() >= 400) throw new Error('Veo: ' + (r.error ? r.error.message : resp.getResponseCode()));
+  if (!r.done) return null;
+  if (r.error) throw new Error('Veo: ' + r.error.message);
+  const amostras = (r.response && r.response.generateVideoResponse && r.response.generateVideoResponse.generatedSamples) || [];
+  if (!amostras.length) throw new Error('O Veo não devolveu vídeo (talvez bloqueado pelo filtro de segurança).');
+  const video = UrlFetchApp.fetch(amostras[0].video.uri, {
+    headers: { 'x-goog-api-key': cfg_('GEMINI_API_KEY') },
+    followRedirects: true,
+  });
+  return Utilities.base64Encode(video.getBlob().getBytes());
 }
 
 // ---------------------------------------------------------------- Treblo (música)
