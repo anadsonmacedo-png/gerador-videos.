@@ -43,7 +43,7 @@ function testarConfiguracao() {
   console.log('Gemini: ' + (st.gemini ? 'chave encontrada' : 'FALTA GEMINI_API_KEY'));
   console.log('Treblo: ' + (st.treblo ? 'chave encontrada' : 'sem TREBLO_API_KEY (vídeo sai sem música)'));
   if (st.gemini) {
-    ['texto', 'voz', 'imagem', 'video'].forEach((tipo) => {
+    ['texto', 'voz', 'imagem', 'imagemGemini', 'video'].forEach((tipo) => {
       try { console.log('Modelo de ' + tipo + ': ' + modelo_(tipo)); }
       catch (e) { console.log('Modelo de ' + tipo + ': ' + e.message); }
     });
@@ -59,6 +59,9 @@ function status() {
     gemini: !!cfg_('GEMINI_API_KEY'),
     treblo: !!cfg_('TREBLO_API_KEY'),
     max_cenas: Number(cfg_('MAX_CENAS', '8')),
+    // O que a chave consegue fazer (para a tela desligar o que não dá).
+    pode_imagem: !modoDemo_() && (temModelo_('imagem') || temModelo_('imagemGemini')),
+    pode_video: !modoDemo_() && temModelo_('video'),
     // Só os nomes, nunca os valores: ajuda a achar erro de digitação.
     propriedades: Object.keys(PropertiesService.getScriptProperties().getProperties()),
   };
@@ -98,6 +101,10 @@ const TIPOS_MODELO_ = {
   imagem: { prop: 'GEMINI_MODELO_IMAGEM', metodo: 'predict',
     aceita: (n) => /^imagen-/.test(n),
     bonus: (n) => (n.includes('ultra') ? -2 : n.includes('fast') ? -1 : 0) },
+  // Plano B para imagens: modelos do Gemini que desenham (quando o Imagen não está liberado).
+  imagemGemini: { prop: 'GEMINI_MODELO_IMAGEM_GEMINI', metodo: 'generateContent',
+    aceita: (n) => /^gemini-\d/.test(n) && n.includes('image') && !/tts|live|audio|embed/.test(n),
+    bonus: (n) => (n.includes('flash') ? 1 : 0) },
   video: { prop: 'GEMINI_MODELO_VIDEO', metodo: 'predictLongRunning',
     aceita: (n) => /^veo-/.test(n),
     bonus: (n) => (n.includes('fast') ? 1 : 0) },
@@ -134,7 +141,7 @@ function modelo_(tipo) {
   if (fixo) return fixo;
   const candidatos = listaDeModelos_().filter((m) => m.metodos.indexOf(t.metodo) >= 0 && t.aceita(m.nome));
   if (!candidatos.length) {
-    const nomes = { texto: 'texto (Gemini)', voz: 'voz (TTS)', imagem: 'imagem (Imagen)', video: 'vídeo (Veo)' };
+    const nomes = { texto: 'texto (Gemini)', voz: 'voz (TTS)', imagem: 'imagem (Imagen)', imagemGemini: 'imagem (Gemini)', video: 'vídeo (Veo)' };
     throw new Error('A sua chave não tem acesso a nenhum modelo de ' + nomes[tipo] + '.');
   }
   const nota = (n) => versao_(n) * 10 + t.bonus(n) - (/preview|exp/.test(n) ? 0.5 : 0);
@@ -219,10 +226,15 @@ function gerarVoz(texto, voz) {
   return r.candidates[0].content.parts[0].inlineData.data;
 }
 
-/** Imagem de uma cena sem clipe do Flow (Imagen). Devolve PNG em base64. */
+function temModelo_(tipo) {
+  try { modelo_(tipo); return true; } catch (e) { return false; }
+}
+
+/** Imagem de uma cena sem clipe (Imagen, ou um modelo de imagem do Gemini). Devolve a imagem em base64. */
 function gerarImagem(prompt, formato) {
   if (modoDemo_()) return null; // o navegador cria um fundo colorido
   const proporcao = ['9:16', '16:9', '1:1'].indexOf(formato) >= 0 ? formato : '9:16';
+  if (!temModelo_('imagem')) return imagemPeloGemini_(prompt, proporcao);
   const r = gemini_(modelo_('imagem'), {
     instances: [{ prompt: prompt }],
     parameters: { sampleCount: 1, aspectRatio: proporcao },
@@ -231,6 +243,17 @@ function gerarImagem(prompt, formato) {
     throw new Error('O Imagen não devolveu imagem (talvez bloqueada pelo filtro de segurança).');
   }
   return r.predictions[0].bytesBase64Encoded;
+}
+
+function imagemPeloGemini_(prompt, proporcao) {
+  const r = gemini_(modelo_('imagemGemini'), {
+    contents: [{ parts: [{ text: 'Create a ' + proporcao + ' image, with no text or letters in it: ' + prompt }] }],
+    generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: proporcao } },
+  });
+  const partes = (r.candidates && r.candidates[0] && r.candidates[0].content && r.candidates[0].content.parts) || [];
+  const img = partes.find((p) => p.inlineData && /^image\//.test(p.inlineData.mimeType || ''));
+  if (!img) throw new Error('O Gemini não devolveu imagem (talvez bloqueada pelo filtro de segurança).');
+  return img.inlineData.data;
 }
 
 // ---------------------------------------------------------------- Veo (clipes automáticos)

@@ -62,7 +62,7 @@
       <div><label for="formato">Formato</label>
         <select id="formato"><option value="9:16">Vertical 9:16 (Reels, TikTok)</option><option value="16:9">Horizontal 16:9 (YouTube)</option><option value="1:1">Quadrado 1:1</option></select></div>
       <div><label for="visual">Cenas</label>
-        <select id="visual"><option value="veo" selected>Clipes automáticos (Veo, pago por segundo)</option><option value="flow">Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (Imagen, mais barato)</option></select></div>
+        <select id="visual"><option value="veo" selected>Clipes automáticos (Veo, pago por segundo)</option><option value="flow">Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (geradas por IA, mais barato)</option></select></div>
       <div><label for="estilo">Estilo (opcional)</label>
         <input id="estilo" placeholder="Ex.: divertido, tom de documentário"></div>
     </div>
@@ -147,6 +147,12 @@ function wavDePcm(pcm, taxa) {
   v.setUint32(24, taxa, true); v.setUint32(28, taxa * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   txt(36, 'data'); v.setUint32(40, pcm.length, true); out.set(pcm, 44);
   return out;
+}
+// O Imagen devolve PNG; o Gemini pode devolver JPEG ou WebP. O FFmpeg precisa da extensão certa.
+function extensaoDaImagem(b) {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) return 'webp';
+  return 'png';
 }
 const silencio = (seg) => wavDePcm(new Uint8Array(Math.round(seg * TAXA_VOZ) * 2), TAXA_VOZ);
 const duracaoWav = (wav) => (wav.length - 44) / (TAXA_VOZ * 2);
@@ -375,9 +381,16 @@ async function gerarVideo(roteiro, opcoes, clipes) {
       await ffmpeg.writeFile(visual, new Uint8Array(await clipes[i].arrayBuffer()));
     } else {
       if (opcoes.visual === 'flow') avisar(`Cena ${i + 1} sem clipe do Flow: usei uma imagem.`);
-      const b64 = await servidor('gerarImagem', cena.descricao_visual, opcoes.formato);
-      visual = `v${i}.png`; tipo = 'imagem';
-      await ffmpeg.writeFile(visual, b64 ? base64ParaBytes(b64) : await fundoDemo(i, W, H));
+      let b64 = null;
+      if (estado.modo_demo || estado.pode_imagem !== false) {
+        try { b64 = await servidor('gerarImagem', cena.descricao_visual, opcoes.formato); }
+        catch (e) { avisar(`Cena ${i + 1}: sem imagem (${e.message}); usei um fundo colorido.`); }
+      } else {
+        avisar(`Cena ${i + 1}: sua chave não gera imagens; usei um fundo colorido.`);
+      }
+      const bytes = b64 ? base64ParaBytes(b64) : await fundoDemo(i, W, H);
+      visual = `v${i}.${extensaoDaImagem(bytes)}`; tipo = 'imagem';
+      await ffmpeg.writeFile(visual, bytes);
     }
 
     // Som: voz do Gemini ou o som do próprio clipe.
@@ -583,6 +596,13 @@ $('btnDrive').onclick = async () => {
     $('avisoDemo').classList.remove('oculto');
     const achadas = (estado.propriedades || []).join(', ') || 'nenhuma';
     $('detalheDemo').textContent = `Propriedades do script encontradas: ${achadas}. Falta a GEMINI_API_KEY (escrita exatamente assim).`;
+  }
+  // Desliga o que a chave não consegue fazer e escolhe a melhor opção disponível.
+  if (!estado.modo_demo) {
+    const opc = (v) => $('visual').querySelector(`option[value="${v}"]`);
+    if (estado.pode_video === false) { opc('veo').disabled = true; opc('veo').textContent += ' — sua chave não tem acesso'; }
+    if (estado.pode_imagem === false) { opc('imagem').disabled = true; opc('imagem').textContent += ' — sua chave não tem acesso'; }
+    if (opc($('visual').value).disabled) $('visual').value = estado.pode_imagem === false ? 'flow' : 'imagem';
   }
   atualizarModo();
 })();
