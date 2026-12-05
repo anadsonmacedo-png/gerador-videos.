@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador de Vídeos com IA</title>
+<style>
+  :root { --tinta:#1d1d1f; --suave:#6e6e73; --linha:#e3e3e8; --fundo:#f6f6f8; --azul:#2f6fed; --erro:#c62828; --ok:#1b7f3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--tinta); background:var(--fundo); }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 32px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 0 0 16px; }
+  .sub { color: var(--suave); margin: 0 0 24px; }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:14px; padding:24px; margin-bottom:20px; }
+  label { display:block; font-weight:600; font-size:14px; margin-bottom:6px; }
+  input, textarea, select { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--linha); border-radius:10px; background:#fff; }
+  textarea { resize: vertical; }
+  .grade { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-top:16px; }
+  .marcas { display:flex; gap:20px; flex-wrap:wrap; margin-top:16px; }
+  .marcas label { font-weight:400; display:flex; align-items:center; gap:8px; margin:0; }
+  .marcas input { width:auto; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 20px; cursor:pointer; background:var(--azul); color:#fff; }
+  button.secundario { background:#fff; color:var(--tinta); border:1px solid var(--linha); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .acoes { display:flex; gap:12px; margin-top:20px; flex-wrap:wrap; }
+  .aviso { padding:12px 16px; border-radius:10px; background:#fff7e0; border:1px solid #f0d78c; margin-bottom:20px; font-size:14px; }
+  .erro { color: var(--erro); margin-top:12px; white-space: pre-wrap; }
+  .cena { border:1px solid var(--linha); border-radius:12px; padding:16px; margin-bottom:12px; }
+  .cena header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-weight:600; }
+  .cena header button { padding:4px 10px; font-size:13px; }
+  .cena textarea { margin-bottom:8px; }
+  .barra { height:10px; background:var(--linha); border-radius:5px; overflow:hidden; margin:12px 0; }
+  .barra div { height:100%; background:var(--azul); width:0; transition: width .4s; }
+  video { width:100%; max-height:70vh; background:#000; border-radius:12px; margin-top:12px; }
+  .historico a { color:var(--azul); }
+  .historico li { margin-bottom:6px; }
+  .oculto { display:none; }
+  .pequeno { font-size:13px; color:var(--suave); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gerador de Vídeos com IA</h1>
+  <p class="sub">Escreva uma ideia, revise o roteiro e receba o vídeo pronto, com narração, música e legendas.</p>
+
+  <div id="avisoDemo" class="aviso oculto">
+    <strong>Modo demonstração:</strong> nenhuma IA paga é chamada. As cenas viram fundos coloridos, a narração fica muda e a música é um acorde de teste.
+    Coloque sua <code>GEMINI_API_KEY</code> no arquivo <code>.env</code> para gerar de verdade.
+  </div>
+
+  <section class="cartao oculto" id="caixaToken">
+    <label for="token">Senha do app (X-App-Token)</label>
+    <input id="token" type="password" placeholder="A mesma de APP_TOKEN no .env">
+  </section>
+
+  <section class="cartao">
+    <h2>1. Sua ideia</h2>
+    <label for="ideia">Sobre o que é o vídeo?</label>
+    <textarea id="ideia" rows="3" placeholder="Ex.: 5 curiosidades sobre o oceano profundo"></textarea>
+    <div class="grade">
+      <div><label for="duracao">Duração</label>
+        <select id="duracao"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></div>
+      <div><label for="formato">Formato</label>
+        <select id="formato"><option value="9:16">Vertical 9:16 (Reels, TikTok)</option><option value="16:9">Horizontal 16:9 (YouTube)</option><option value="1:1">Quadrado 1:1</option></select></div>
+      <div><label for="visual">Cenas</label>
+        <select id="visual"><option value="imagem">Imagens com zoom (Imagen, barato)</option><option value="video">Clipes de vídeo (Veo, caro)</option></select></div>
+      <div><label for="estilo">Estilo (opcional)</label>
+        <input id="estilo" placeholder="Ex.: divertido, tom de documentário"></div>
+    </div>
+    <div class="marcas">
+      <label><input type="checkbox" id="musica" checked> Música de fundo (Treblo)</label>
+      <label><input type="checkbox" id="legendas" checked> Legendas</label>
+    </div>
+    <div class="acoes"><button id="btnRoteiro">Criar roteiro</button></div>
+    <div class="erro" id="erroRoteiro"></div>
+  </section>
+
+  <section class="cartao oculto" id="caixaRoteiro">
+    <h2>2. Revise o roteiro</h2>
+    <label for="titulo">Título</label>
+    <input id="titulo">
+    <div style="margin-top:12px"><label for="estiloMusical">Estilo da música</label><input id="estiloMusical"></div>
+    <p class="pequeno">Edite a narração (o que será falado) e a descrição visual (em inglês, vai para a IA de imagem/vídeo).</p>
+    <div id="cenas"></div>
+    <div class="acoes">
+      <button class="secundario" id="btnAddCena">+ Cena</button>
+      <button id="btnGerar">Gerar vídeo</button>
+    </div>
+    <div class="erro" id="erroGerar"></div>
+  </section>
+
+  <section class="cartao oculto" id="caixaProgresso">
+    <h2>3. Seu vídeo</h2>
+    <div id="etapa">Na fila</div>
+    <div class="barra"><div id="barra"></div></div>
+    <div class="pequeno" id="avisosVideo"></div>
+    <div class="erro" id="erroVideo"></div>
+    <video id="player" controls playsinline class="oculto"></video>
+    <div class="acoes oculto" id="acoesVideo"><a id="baixar" download><button>Baixar MP4</button></a></div>
+  </section>
+
+  <section class="cartao">
+    <h2>Vídeos anteriores</h2>
+    <ul class="historico" id="historico"><li class="pequeno">Nenhum ainda.</li></ul>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const campoToken = $("token");
+campoToken.value = sessionStorage.getItem("appToken") || "";
+campoToken.addEventListener("input", () => sessionStorage.setItem("appToken", campoToken.value));
+let maxCenas = 8;
+let acompanhando = null;
+
+async function api(caminho, opcoes = {}) {
+  const resp = await fetch(caminho, {
+    ...opcoes,
+    headers: { "Content-Type": "application/json", "X-App-Token": campoToken.value, ...(opcoes.headers || {}) },
+  });
+  const dados = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    let msg = dados.detail || `Erro ${resp.status}`;
+    if (Array.isArray(msg)) msg = msg.map((d) => d.msg).join("\n");
+    throw new Error(msg);
+  }
+  return dados;
+}
+
+function opcoes() {
+  return {
+    formato: $("formato").value,
+    visual: $("visual").value,
+    musica: $("musica").checked,
+    legendas: $("legendas").checked,
+  };
+}
+
+function cartaoCena(cena = { narracao: "", descricao_visual: "" }) {
+  const div = document.createElement("div");
+  div.className = "cena";
+  const cab = document.createElement("header");
+  const nome = document.createElement("span");
+  const remover = document.createElement("button");
+  remover.type = "button"; remover.className = "secundario"; remover.textContent = "Remover";
+  remover.onclick = () => { div.remove(); renumerar(); };
+  cab.append(nome, remover);
+  const narr = document.createElement("textarea");
+  narr.rows = 2; narr.className = "narracao"; narr.placeholder = "Narração"; narr.value = cena.narracao;
+  const vis = document.createElement("textarea");
+  vis.rows = 2; vis.className = "visual"; vis.placeholder = "Descrição visual (em inglês)"; vis.value = cena.descricao_visual;
+  div.append(cab, narr, vis);
+  return div;
+}
+
+function renumerar() {
+  [...$("cenas").children].forEach((c, i) => (c.querySelector("header span").textContent = `Cena ${i + 1}`));
+  $("btnAddCena").disabled = $("cenas").children.length >= maxCenas;
+}
+
+function mostrarRoteiro(r) {
+  $("titulo").value = r.titulo;
+  $("estiloMusical").value = r.estilo_musical;
+  $("cenas").replaceChildren(...r.cenas.map(cartaoCena));
+  renumerar();
+  $("caixaRoteiro").classList.remove("oculto");
+  $("caixaRoteiro").scrollIntoView({ behavior: "smooth" });
+}
+
+function lerRoteiro() {
+  return {
+    titulo: $("titulo").value.trim() || "Meu vídeo",
+    estilo_musical: $("estiloMusical").value.trim() || "calm background music",
+    cenas: [...$("cenas").children]
+      .map((c) => ({ narracao: c.querySelector(".narracao").value.trim(), descricao_visual: c.querySelector(".visual").value.trim() }))
+      .filter((c) => c.narracao),
+  };
+}
+
+$("btnRoteiro").onclick = async () => {
+  $("erroRoteiro").textContent = "";
+  const btn = $("btnRoteiro");
+  btn.disabled = true; btn.textContent = "Criando roteiro…";
+  try {
+    const r = await api("/api/roteiro", {
+      method: "POST",
+      body: JSON.stringify({ ideia: $("ideia").value, duracao_seg: +$("duracao").value, estilo: $("estilo").value, formato: $("formato").value }),
+    });
+    mostrarRoteiro(r);
+  } catch (e) { $("erroRoteiro").textContent = e.message; }
+  btn.disabled = false; btn.textContent = "Criar roteiro";
+};
+
+$("btnAddCena").onclick = () => { $("cenas").append(cartaoCena()); renumerar(); };
+
+$("btnGerar").onclick = async () => {
+  $("erroGerar").textContent = "";
+  const roteiro = lerRoteiro();
+  if (!roteiro.cenas.length) { $("erroGerar").textContent = "Escreva a narração de pelo menos uma cena."; return; }
+  if ($("visual").value === "video" && !confirm("Clipes do Veo custam bem mais que imagens. Continuar?")) return;
+  $("btnGerar").disabled = true;
+  try {
+    const { id } = await api("/api/videos", { method: "POST", body: JSON.stringify({ roteiro, opcoes: opcoes() }) });
+    acompanhar(id);
+  } catch (e) { $("erroGerar").textContent = e.message; }
+  $("btnGerar").disabled = false;
+};
+
+function acompanhar(id) {
+  clearTimeout(acompanhando);
+  ["erroVideo", "avisosVideo"].forEach((k) => ($(k).textContent = ""));
+  $("player").classList.add("oculto"); $("acoesVideo").classList.add("oculto");
+  $("caixaProgresso").classList.remove("oculto");
+  $("caixaProgresso").scrollIntoView({ behavior: "smooth" });
+  const passo = async () => {
+    try {
+      const t = await api(`/api/videos/${id}`);
+      $("etapa").textContent = `${t.roteiro.titulo} — ${t.etapa}`;
+      $("barra").style.width = t.progresso + "%";
+      $("avisosVideo").textContent = (t.avisos || []).join(" ");
+      if (t.status === "pronto") {
+        const url = `${t.video_url}?t=${Date.now()}`;
+        $("player").src = url; $("player").classList.remove("oculto");
+        $("baixar").href = t.video_url; $("acoesVideo").classList.remove("oculto");
+        carregarHistorico();
+        return;
+      }
+      if (t.status === "erro") { $("erroVideo").textContent = t.erro; carregarHistorico(); return; }
+    } catch (e) { $("erroVideo").textContent = e.message; }
+    acompanhando = setTimeout(passo, 2500);
+  };
+  passo();
+}
+
+async function carregarHistorico() {
+  try {
+    const lista = await api("/api/videos");
+    const ul = $("historico");
+    if (!lista.length) return;
+    ul.replaceChildren(...lista.slice(0, 20).map((t) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#"; a.textContent = t.titulo;
+      a.onclick = (ev) => { ev.preventDefault(); acompanhar(t.id); };
+      const info = document.createElement("span");
+      info.className = "pequeno";
+      const quando = new Date(t.criado_em * 1000).toLocaleString("pt-BR");
+      info.textContent = ` — ${t.status === "pronto" ? "pronto" : t.status === "erro" ? "erro" : t.etapa} · ${quando}`;
+      li.append(a, info);
+      return li;
+    }));
+  } catch (_) {}
+}
+
+(async () => {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    if (s.modo_demo) $("avisoDemo").classList.remove("oculto");
+    if (s.precisa_token) $("caixaToken").classList.remove("oculto");
+    if (!s.treblo && !s.modo_demo) $("musica").parentElement.title = "Configure TREBLO_API_KEY para ter música.";
+    maxCenas = s.max_cenas;
+  } catch (_) {}
+  carregarHistorico();
+})();
+</script>
+</body>
+</html>
