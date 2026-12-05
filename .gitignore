@@ -3,3 +3,4 @@ dados/
 __pycache__/
 *.pyc
 .venv/
+gerador-videos.zip
