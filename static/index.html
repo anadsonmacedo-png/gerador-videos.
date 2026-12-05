@@ -36,6 +36,10 @@
   .historico a { color:var(--azul); }
   .historico li { margin-bottom:6px; }
   .oculto { display:none; }
+  body:not(.modo-flow) .fluxo-flow { display:none; }
+  .linha-prompt { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; margin:4px 0; }
+  .linha-prompt button { padding:4px 10px; font-size:13px; }
+  .clipe-ok { color: var(--ok); font-size:13px; }
   .pequeno { font-size:13px; color:var(--suave); }
 </style>
 </head>
@@ -64,11 +68,12 @@
       <div><label for="formato">Formato</label>
         <select id="formato"><option value="9:16">Vertical 9:16 (Reels, TikTok)</option><option value="16:9">Horizontal 16:9 (YouTube)</option><option value="1:1">Quadrado 1:1</option></select></div>
       <div><label for="visual">Cenas</label>
-        <select id="visual"><option value="imagem">Imagens com zoom (Imagen, barato)</option><option value="video">Clipes de vídeo (Veo, caro)</option></select></div>
+        <select id="visual"><option value="flow" selected>Clipes que eu faço no Flow</option><option value="imagem">Imagens com zoom (Imagen)</option><option value="video">Clipes do Veo pela API (caro)</option></select></div>
       <div><label for="estilo">Estilo (opcional)</label>
         <input id="estilo" placeholder="Ex.: divertido, tom de documentário"></div>
     </div>
     <div class="marcas">
+      <label><input type="checkbox" id="narracao" checked> Narração com voz do Gemini</label>
       <label><input type="checkbox" id="musica" checked> Música de fundo (Treblo)</label>
       <label><input type="checkbox" id="legendas" checked> Legendas</label>
     </div>
@@ -81,7 +86,13 @@
     <label for="titulo">Título</label>
     <input id="titulo">
     <div style="margin-top:12px"><label for="estiloMusical">Estilo da música</label><input id="estiloMusical"></div>
-    <p class="pequeno">Edite a narração (o que será falado) e a descrição visual (em inglês, vai para a IA de imagem/vídeo).</p>
+    <p class="pequeno">Edite a narração (o que será falado) e o prompt visual de cada cena (em inglês).</p>
+    <div class="aviso fluxo-flow">
+      <strong>Como usar com o Flow:</strong> abra o <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener">Google Flow</a>,
+      crie um clipe para cada cena colando o prompt dela, baixe o MP4 e escolha o arquivo na cena aqui embaixo.
+      Cena sem clipe ganha uma imagem no lugar.
+      <div class="acoes" style="margin-top:10px"><button type="button" class="secundario" id="btnCopiarTodos">Copiar todos os prompts</button></div>
+    </div>
     <div id="cenas"></div>
     <div class="acoes">
       <button class="secundario" id="btnAddCena">+ Cena</button>
@@ -117,7 +128,7 @@ let acompanhando = null;
 async function api(caminho, opcoes = {}) {
   const resp = await fetch(caminho, {
     ...opcoes,
-    headers: { "Content-Type": "application/json", "X-App-Token": campoToken.value, ...(opcoes.headers || {}) },
+    headers: { ...(opcoes.semJson ? {} : { "Content-Type": "application/json" }), "X-App-Token": campoToken.value },
   });
   const dados = await resp.json().catch(() => ({}));
   if (!resp.ok) {
@@ -132,6 +143,7 @@ function opcoes() {
   return {
     formato: $("formato").value,
     visual: $("visual").value,
+    narracao: $("narracao").checked,
     musica: $("musica").checked,
     legendas: $("legendas").checked,
   };
@@ -149,8 +161,26 @@ function cartaoCena(cena = { narracao: "", descricao_visual: "" }) {
   const narr = document.createElement("textarea");
   narr.rows = 2; narr.className = "narracao"; narr.placeholder = "Narração"; narr.value = cena.narracao;
   const vis = document.createElement("textarea");
-  vis.rows = 2; vis.className = "visual"; vis.placeholder = "Descrição visual (em inglês)"; vis.value = cena.descricao_visual;
-  div.append(cab, narr, vis);
+  vis.rows = 3; vis.className = "visual"; vis.placeholder = "Prompt visual (em inglês)"; vis.value = cena.descricao_visual;
+  const linha = document.createElement("div");
+  linha.className = "linha-prompt";
+  const rotulo = document.createElement("span");
+  rotulo.textContent = "Prompt para o Flow";
+  const copiar = document.createElement("button");
+  copiar.type = "button"; copiar.className = "secundario"; copiar.textContent = "Copiar";
+  copiar.onclick = async () => { await navigator.clipboard.writeText(vis.value); copiar.textContent = "Copiado!"; setTimeout(() => (copiar.textContent = "Copiar"), 1500); };
+  linha.append(rotulo, copiar);
+  const caixaClipe = document.createElement("div");
+  caixaClipe.className = "fluxo-flow";
+  const rotuloClipe = document.createElement("label");
+  rotuloClipe.textContent = "Clipe desta cena (MP4 baixado do Flow)";
+  const arquivo = document.createElement("input");
+  arquivo.type = "file"; arquivo.accept = "video/*"; arquivo.className = "clipe";
+  const ok = document.createElement("div");
+  ok.className = "clipe-ok";
+  arquivo.onchange = () => { const f = arquivo.files[0]; ok.textContent = f ? `✓ ${f.name} (${(f.size / 1048576).toFixed(1)} MB)` : ""; };
+  caixaClipe.append(rotuloClipe, arquivo, ok);
+  div.append(cab, narr, linha, vis, caixaClipe);
   return div;
 }
 
@@ -198,14 +228,41 @@ $("btnGerar").onclick = async () => {
   $("erroGerar").textContent = "";
   const roteiro = lerRoteiro();
   if (!roteiro.cenas.length) { $("erroGerar").textContent = "Escreva a narração de pelo menos uma cena."; return; }
+  if ($("visual").value === "flow") {
+    const comClipe = [...$("cenas").children].filter((c) => c.querySelector(".clipe").files[0]).length;
+    if (comClipe < roteiro.cenas.length && !confirm(`Só ${comClipe} de ${roteiro.cenas.length} cenas têm clipe do Flow. As outras vão ganhar uma imagem. Continuar?`)) return;
+  }
   if ($("visual").value === "video" && !confirm("Clipes do Veo custam bem mais que imagens. Continuar?")) return;
   $("btnGerar").disabled = true;
   try {
-    const { id } = await api("/api/videos", { method: "POST", body: JSON.stringify({ roteiro, opcoes: opcoes() }) });
-    acompanhar(id);
+    let resposta;
+    if ($("visual").value === "flow") {
+      const form = new FormData();
+      form.append("roteiro", JSON.stringify(roteiro));
+      form.append("opcoes", JSON.stringify(opcoes()));
+      const cards = [...$("cenas").children].filter((c) => c.querySelector(".narracao").value.trim());
+      cards.forEach((c, i) => { const f = c.querySelector(".clipe").files[0]; if (f) form.append(`clipe_${i}`, f); });
+      $("btnGerar").textContent = "Enviando os clipes…";
+      resposta = await api("/api/videos/flow", { method: "POST", body: form, semJson: true });
+    } else {
+      resposta = await api("/api/videos", { method: "POST", body: JSON.stringify({ roteiro, opcoes: opcoes() }) });
+    }
+    acompanhar(resposta.id);
   } catch (e) { $("erroGerar").textContent = e.message; }
   $("btnGerar").disabled = false;
+  $("btnGerar").textContent = "Gerar vídeo";
 };
+
+$("btnCopiarTodos").onclick = async () => {
+  const texto = [...$("cenas").children].map((c, i) => `Cena ${i + 1}:\n${c.querySelector(".visual").value}`).join("\n\n");
+  await navigator.clipboard.writeText(texto);
+  $("btnCopiarTodos").textContent = "Copiado!";
+  setTimeout(() => ($("btnCopiarTodos").textContent = "Copiar todos os prompts"), 1500);
+};
+
+function atualizarModo() { document.body.classList.toggle("modo-flow", $("visual").value === "flow"); }
+$("visual").onchange = atualizarModo;
+atualizarModo();
 
 function acompanhar(id) {
   clearTimeout(acompanhando);

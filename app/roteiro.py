@@ -10,7 +10,8 @@ from .google_ia import ErroIA, cliente
 class Cena(BaseModel):
     narracao: str = Field(description="Texto falado nesta cena, em linguagem natural.")
     descricao_visual: str = Field(
-        description="Descrição detalhada da imagem/clipe da cena, em inglês, para o gerador de imagem/vídeo."
+        description="Prompt em inglês para o Google Flow/Veo (ou Imagen): um plano de ~8 s com assunto, ação, "
+        "câmera, luz e estilo visual."
     )
 
 
@@ -40,7 +41,9 @@ Crie o roteiro de um vídeo sobre: {ideia}
 - Duração total: cerca de {duracao_seg} segundos (no máximo {palavras} palavras de narração no total).
 - Exatamente {n_cenas} cenas. A primeira cena prende a atenção; a última fecha com uma chamada para ação.
 - Narração em português do Brasil, frases curtas e naturais para serem faladas.
-- descricao_visual em inglês, cinematográfica, formato {formato}, sem texto escrito na imagem.
+- descricao_visual: prompt em inglês pronto para colar no Google Flow (Veo), descrevendo um plano de cerca de
+  8 segundos: assunto, ação, movimento de câmera, luz e estilo. Repita em toda cena o mesmo estilo visual e a mesma
+  descrição dos personagens/objetos principais, para as cenas combinarem. Formato {formato}. Sem texto na imagem.
 - Estilo desejado: {estilo or 'escolha o que combina com o tema'}."""
 
     try:

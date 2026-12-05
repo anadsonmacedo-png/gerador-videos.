@@ -11,16 +11,18 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .ffmpeg import duracao
-from .montagem import CenaPronta, montar_video
+from .montagem import FOLGA, CenaPronta, montar_video
 from .musica import gerar_musica
 from .roteiro import Roteiro
 from .visual import gerar_visual
-from .voz import gerar_narracao
+from .voz import audio_do_clipe, gerar_narracao
 
 
 class Opcoes(BaseModel):
     formato: str = Field("9:16", pattern=r"^(9:16|16:9|1:1)$")
-    visual: str = Field("imagem", pattern=r"^(imagem|video)$")
+    # flow = clipes feitos por você no Google Flow e enviados ao app
+    visual: str = Field("imagem", pattern=r"^(imagem|video|flow)$")
+    narracao: bool = True  # False: usa o som dos próprios clipes (o Flow/Veo já gera áudio)
     musica: bool = True
     legendas: bool = True
     voz: str | None = None
@@ -74,15 +76,32 @@ def carregar_existentes() -> None:
         _trabalhos[t.id] = t
 
 
-def criar(roteiro: Roteiro, opcoes: Opcoes) -> Trabalho:
+def preparar(roteiro: Roteiro, opcoes: Opcoes) -> Trabalho:
+    """Cria o trabalho e a pasta dele, sem começar (para receber os clipes do Flow antes)."""
     if not roteiro.cenas:
         raise ValueError("O roteiro precisa de pelo menos uma cena.")
     roteiro.cenas = roteiro.cenas[: config.MAX_CENAS]
     t = Trabalho(id=uuid.uuid4().hex[:12], criado_em=time.time(), roteiro=roteiro, opcoes=opcoes)
     _pasta(t.id).mkdir(parents=True, exist_ok=True)
     _salvar(t)
+    return t
+
+
+def caminho_clipe_flow(t: Trabalho, indice: int) -> Path:
+    return _pasta(t.id) / f"flow_{indice:02d}.mp4"
+
+
+def cancelar(t: Trabalho, motivo: str) -> None:
+    _atualizar(t, status="erro", etapa="Erro", erro=motivo)
+
+
+def iniciar(t: Trabalho) -> Trabalho:
     _executor.submit(_executar, t)
     return t
+
+
+def criar(roteiro: Roteiro, opcoes: Opcoes) -> Trabalho:
+    return iniciar(preparar(roteiro, opcoes))
 
 
 def obter(id_: str) -> Trabalho | None:
@@ -93,31 +112,42 @@ def listar() -> list[Trabalho]:
     return sorted(_trabalhos.values(), key=lambda t: t.criado_em, reverse=True)
 
 
+def _visual_da_cena(t: Trabalho, i: int, descricao: str) -> tuple[Path, str]:
+    if t.opcoes.visual == "flow":
+        clipe = caminho_clipe_flow(t, i)
+        if clipe.exists():
+            return clipe, "video"
+        # Cena sem clipe enviado: usa uma imagem do Imagen no lugar.
+        t.avisos.append(f"Cena {i + 1} sem clipe do Flow: usei uma imagem.")
+        return gerar_visual(descricao, _pasta(t.id), i, "imagem", t.opcoes.formato)
+    return gerar_visual(descricao, _pasta(t.id), i, t.opcoes.visual, t.opcoes.formato)
+
+
 def _executar(t: Trabalho) -> None:
     pasta = _pasta(t.id)
     cenas = t.roteiro.cenas
     n = len(cenas)
     try:
-        _atualizar(t, status="gerando", etapa="Gravando a narração", progresso=2)
-        narracoes = []
-        for i, cena in enumerate(cenas):
-            narracoes.append(gerar_narracao(cena.narracao, pasta, i, t.opcoes.voz))
-            _atualizar(t, progresso=2 + int(23 * (i + 1) / n))
-        total = sum(duracao(a) for a in narracoes)
-
-        nome = "vídeos (Veo)" if t.opcoes.visual == "video" and not config.MODO_DEMO else "imagens"
-        _atualizar(t, etapa=f"Criando as {nome} das cenas")
+        nomes = {"flow": "cenas (clipes do Flow)", "video": "clipes (Veo)", "imagem": "imagens das cenas"}
+        _atualizar(t, status="gerando", etapa=f"Preparando as {nomes[t.opcoes.visual]}", progresso=2)
         visuais: list = [None] * n
         feitos = 0
         with ThreadPoolExecutor(max_workers=3) as pool:
-            futuros = {
-                pool.submit(gerar_visual, c.descricao_visual, pasta, i, t.opcoes.visual, t.opcoes.formato): i
-                for i, c in enumerate(cenas)
-            }
+            futuros = {pool.submit(_visual_da_cena, t, i, c.descricao_visual): i for i, c in enumerate(cenas)}
             for fut, i in futuros.items():
                 visuais[i] = fut.result()
                 feitos += 1
-                _atualizar(t, progresso=25 + int(35 * feitos / n))
+                _atualizar(t, progresso=2 + int(43 * feitos / n))
+
+        _atualizar(t, etapa="Gravando a narração" if t.opcoes.narracao else "Separando o som dos clipes")
+        narracoes = []
+        for i, cena in enumerate(cenas):
+            if t.opcoes.narracao:
+                narracoes.append(gerar_narracao(cena.narracao, pasta, i, t.opcoes.voz))
+            else:
+                narracoes.append(audio_do_clipe(visuais[i][0], visuais[i][1], pasta, i))
+            _atualizar(t, progresso=45 + int(17 * (i + 1) / n))
+        total = sum(duracao(a) for a in narracoes)
 
         musica = None
         if t.opcoes.musica:
@@ -130,8 +160,9 @@ def _executar(t: Trabalho) -> None:
                 t.avisos.append(f"Sem música: {e}")
 
         _atualizar(t, etapa="Montando o vídeo", progresso=70)
+        folga = FOLGA if t.opcoes.narracao else 0.0
         prontas = [
-            CenaPronta(visual=v[0], tipo_visual=v[1], narracao=a, texto=c.narracao)
+            CenaPronta(visual=v[0], tipo_visual=v[1], narracao=a, texto=c.narracao, folga=folga)
             for v, a, c in zip(visuais, narracoes, cenas)
         ]
         final = montar_video(

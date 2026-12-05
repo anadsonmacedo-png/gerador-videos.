@@ -3,7 +3,7 @@ import wave
 from pathlib import Path
 
 from . import config
-from .ffmpeg import rodar
+from .ffmpeg import duracao, rodar, tem_audio
 from .google_ia import ErroIA, cliente
 
 TAXA_TTS = 24000  # o TTS do Gemini devolve PCM 16-bit, mono, 24 kHz
@@ -40,4 +40,21 @@ def gerar_narracao(texto: str, pasta: Path, indice: int, voz: str | None = None)
         w.setsampwidth(2)
         w.setframerate(TAXA_TTS)
         w.writeframes(pcm)
+    return destino
+
+
+def audio_do_clipe(visual: Path, tipo: str, pasta: Path, indice: int, segundos_imagem: float = 5.0) -> Path:
+    """Sem narração: usa o som do próprio clipe (o Flow/Veo gera áudio) com a duração dele.
+
+    Se o clipe não tiver som, ou a cena for uma imagem, cria silêncio do tamanho certo.
+    """
+    destino = pasta / f"voz_{indice:02d}.wav"
+    if tipo == "video":
+        segundos = duracao(visual)
+        if tem_audio(visual):
+            rodar(["-i", visual, "-vn", "-ac", "1", "-ar", TAXA_TTS, "-t", f"{segundos:.3f}", destino])
+            return destino
+    else:
+        segundos = segundos_imagem
+    rodar(["-f", "lavfi", "-i", f"anullsrc=r={TAXA_TTS}:cl=mono", "-t", f"{segundos:.3f}", destino])
     return destino

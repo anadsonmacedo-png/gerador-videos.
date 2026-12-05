@@ -27,3 +27,23 @@ def duracao(caminho: Path) -> float:
     if proc.returncode != 0:
         raise ErroFFmpeg(f"Não consegui ler a duração de {caminho.name}")
     return float(json.loads(proc.stdout)["format"]["duration"])
+
+
+def tem_audio(caminho: Path) -> bool:
+    proc = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0",
+         str(caminho)],
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0 and bool(proc.stdout.strip())
+
+
+def tem_video(caminho: Path) -> bool:
+    proc = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+         str(caminho)],
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0 and "video" in proc.stdout

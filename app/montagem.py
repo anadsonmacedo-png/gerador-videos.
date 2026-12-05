@@ -15,12 +15,13 @@ class CenaPronta:
     tipo_visual: str  # "imagem" ou "video"
     narracao: Path
     texto: str
+    folga: float = FOLGA
 
 
 def montar_cena(cena: CenaPronta, destino: Path, formato: str) -> float:
     """Cria o trecho de uma cena (vídeo + voz). Devolve a duração em segundos."""
     largura, altura = TAMANHOS.get(formato, TAMANHOS["9:16"])
-    dur = duracao(cena.narracao) + FOLGA
+    dur = duracao(cena.narracao) + cena.folga
     cobrir = f"scale={largura}:{altura}:force_original_aspect_ratio=increase,crop={largura}:{altura}"
 
     if cena.tipo_visual == "video":
@@ -54,13 +55,15 @@ def _tempo_srt(seg: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def escrever_legendas(textos: list[str], duracoes: list[float], destino: Path, palavras_por_bloco: int = 6) -> None:
+def escrever_legendas(textos: list[str], duracoes: list[float], destino: Path, folgas: list[float] | None = None,
+                      palavras_por_bloco: int = 6) -> None:
     """Divide cada narração em blocos curtos, distribuídos pelo tempo da cena."""
     linhas, n, inicio = [], 1, 0.0
-    for texto, dur in zip(textos, duracoes):
+    folgas = folgas or [FOLGA] * len(textos)
+    for texto, dur, folga in zip(textos, duracoes, folgas):
         palavras = texto.split()
         blocos = [" ".join(palavras[i:i + palavras_por_bloco]) for i in range(0, len(palavras), palavras_por_bloco)]
-        fala = max(dur - FOLGA, 0.5)
+        fala = max(dur - folga, 0.5)
         total = sum(len(b) for b in blocos) or 1
         t = inicio
         for bloco in blocos:
@@ -98,7 +101,7 @@ def montar_video(
     saida_v, saida_a = "0:v", "0:a"
 
     if legendas:
-        escrever_legendas([c.texto for c in cenas], duracoes, pasta / "legendas.srt")
+        escrever_legendas([c.texto for c in cenas], duracoes, pasta / "legendas.srt", [c.folga for c in cenas])
         tamanho = 13 if formato == "9:16" else 18
         estilo = (f"Fontname=DejaVu Sans,Fontsize={tamanho},Bold=1,PrimaryColour=&H00FFFFFF,"
                   "OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=40")
